@@ -22,6 +22,6 @@ cberry config focus_follows_mouse on   # focus the window under the pointer
 cberry config mouse_follows_focus on   # move the pointer to windows focused with cberry focus / swap
 ```
 
-With focus follows mouse, the focused window is also raised: macOS cannot focus a window without raising it unless SIP is disabled. So that floating windows are not buried, a tiled window that would cover one is left alone until you click it. Focus also stays put while Spotlight, a launcher or a menu is open, so they do not close under the pointer.
+With focus follows mouse, the focused window is also raised: macOS cannot focus a window without raising it unless SIP is disabled. So that floating windows are not buried by a pointer passing over on its way to them, a tiled window that would cover one waits until the pointer has rested on it a little longer (0.4 s instead of 0.1 s); `cberry raise-floating` brings them back. Focus also stays put while Spotlight, a launcher or a menu is open, so they do not close under the pointer.
 
 [Back to the README](../README.md)

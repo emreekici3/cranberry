@@ -195,6 +195,10 @@ struct Grab {
 /// How long the pointer must rest on a window before focus follows it, in
 /// seconds, so crossing windows on the way somewhere does not focus them.
 const FOCUS_FOLLOWS_MOUSE_DELAY: f64 = 0.1;
+/// The same for a tiled window partly under a floating one, which focusing
+/// would bury: long enough that passing over it to reach the floating
+/// window does not.
+const FOCUS_OVER_FLOAT_DELAY: f64 = 0.4;
 
 /// How soon after a window is sent to a Space going there brings it focus.
 const FOLLOW_SENT: std::time::Duration = std::time::Duration::from_secs(2);

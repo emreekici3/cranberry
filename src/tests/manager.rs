@@ -218,6 +218,12 @@ impl Backend for MockBackend {
     fn covered_at(&mut self, x: f32, y: f32) -> bool {
         self.menu.is_some_and(|m| m.contains_point(x, y))
     }
+    fn front_window_at(&mut self, x: f32, y: f32) -> Option<WinId> {
+        self.windows
+            .iter()
+            .find(|w| w.frame.contains_point(x, y))
+            .map(|w| w.id)
+    }
     fn panel_has_focus(&mut self) -> bool {
         self.panel
     }
@@ -1492,6 +1498,24 @@ fn focus_follows_mouse_keeps_floating_windows_and_menus_visible() {
     hover(&mut m, (100.0, 150.0), 0.3); // the calculator
     hover(&mut m, (700.0, 300.0), 0.3);
     assert_eq!(m.backend().focus_calls.last(), Some(&2));
+}
+
+#[test]
+fn focus_follows_mouse_goes_over_a_floating_window_for_a_pointer_that_stays() {
+    let mut m = ffm();
+    m.backend.open(3, "Calculator"); // floating, in front
+    m.backend.open(1, "Terminal");
+    m.backend.open(2, "Safari");
+    m.refresh();
+    m.backend.focused = Some(3);
+    m.refresh();
+    // Passing over window 1 on the way to the calculator: it stays in front.
+    hover(&mut m, (450.0, 500.0), 0.3);
+    hover(&mut m, (100.0, 150.0), 0.3);
+    assert!(m.backend().focus_calls.is_empty());
+    // Resting on window 1: the user wants it, calculator or not.
+    hover(&mut m, (450.0, 500.0), 0.5);
+    assert_eq!(m.backend().focus_calls, vec![1]);
 }
 
 #[test]
@@ -3453,4 +3477,69 @@ fn windows_kept_short_for_a_stuck_dock_fill_their_slots_once_it_clears() {
     m.refresh();
     assert_eq!(m.backend().frame(1), Rect::new(0, 25, 495, 600));
     assert_eq!(m.backend().frame(2), Rect::new(505, 25, 495, 600));
+}
+
+#[test]
+fn focus_follows_mouse_stops_at_a_popup_of_the_focused_app() {
+    let mut m = ffm();
+    m.backend.open(1, "WhatsApp");
+    m.backend.open(2, "Telegram");
+    m.refresh();
+    m.backend.focused = Some(1);
+    m.refresh();
+    assert_eq!(m.tree().windows(), vec![1, 2]);
+    // WhatsApp's emoji pop-up (or PowerPoint's presenter overlay): not
+    // a window cberry manages, and reaching over Telegram's half.
+    m.backend.windows.insert(
+        0,
+        WindowInfo {
+            id: 60,
+            frame: Rect::new(400, 200, 250, 150),
+            app: "WhatsApp".into(),
+            tileable: false,
+            movable: false,
+        },
+    );
+    m.refresh();
+    hover(&mut m, (100.0, 300.0), 0.1);
+    hover(&mut m, (550.0, 250.0), 0.3);
+    assert!(
+        m.backend().focus_calls.is_empty(),
+        "Telegram behind the pop-up"
+    );
+    hover(&mut m, (700.0, 500.0), 0.3);
+    assert_eq!(m.backend().focus_calls, vec![2]);
+}
+
+#[test]
+fn focus_follows_mouse_waits_for_a_popup_not_yet_seen() {
+    let mut m = ffm();
+    m.backend.open(1, "WhatsApp");
+    m.backend.open(2, "Telegram");
+    m.refresh();
+    m.backend.focused = Some(1);
+    m.refresh();
+    hover(&mut m, (100.0, 300.0), 0.1);
+    // The pop-up opens, and the pointer is on it before cberry has
+    // looked at the window list again.
+    m.backend.windows.insert(
+        0,
+        WindowInfo {
+            id: 60,
+            frame: Rect::new(400, 200, 250, 150),
+            app: "WhatsApp".into(),
+            tileable: false,
+            movable: false,
+        },
+    );
+    hover(&mut m, (550.0, 250.0), 0.6);
+    assert!(
+        m.backend().focus_calls.is_empty(),
+        "Telegram behind the pop-up"
+    );
+    m.refresh();
+    hover(&mut m, (551.0, 250.0), 0.6);
+    assert!(m.backend().focus_calls.is_empty());
+    hover(&mut m, (700.0, 500.0), 0.3);
+    assert_eq!(m.backend().focus_calls, vec![2]);
 }

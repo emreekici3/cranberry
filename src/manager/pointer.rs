@@ -66,27 +66,33 @@ impl<B: Backend> Manager<B> {
         let Some((win, since)) = self.hover else {
             return;
         };
-        if self.clock - since < FOCUS_FOLLOWS_MOUSE_DELAY {
-            return;
-        }
-        self.hover = None;
         let tiled = self.tiled_space_of(win).is_some();
-        if self.reported_focus == Some(win) {
-            return;
-        }
-        // Focusing raises; a tiled window must not bury a floating one.
-        if tiled {
+        // Focusing raises, so a tiled window would bury a floating one in
+        // front of it: only for a pointer that stays, not one passing by.
+        let buried = if tiled {
             let frame = self.frames.get(&win).copied().unwrap_or_default();
-            let buried = self
-                .stack
+            self.stack
                 .iter()
                 .take_while(|id| **id != win)
                 .filter(|id| self.manageable.contains(id) && !self.is_tiled_anywhere(**id))
-                .find(|id| self.frames.get(id).is_some_and(|f| f.intersects(&frame)));
-            if let Some(float) = buried {
-                debug!("focus follows mouse: window {win} would cover floating window {float}");
-                return;
-            }
+                .find(|id| self.frames.get(id).is_some_and(|f| f.intersects(&frame)))
+        } else {
+            None
+        };
+        let delay = if buried.is_some() {
+            FOCUS_OVER_FLOAT_DELAY
+        } else {
+            FOCUS_FOLLOWS_MOUSE_DELAY
+        };
+        if self.clock - since < delay {
+            return;
+        }
+        self.hover = None;
+        if self.reported_focus == Some(win) {
+            return;
+        }
+        if let Some(float) = buried {
+            debug!("focus follows mouse: window {win} goes over floating window {float}");
         }
         // Focusing raises, and Mission Control would show the windows in
         // their new order: two of the same frame swap places.
@@ -104,6 +110,16 @@ impl<B: Backend> Manager<B> {
             debug!("focus follows mouse: window {win} is behind a menu");
             return;
         }
+        // The window list is from the last look; a pop-up may have opened
+        // over the window since. Wait for the next look to say what it is.
+        if let Some(front) = self.backend.front_window_at(x, y)
+            && front != win
+            && !self.looked_through(front)
+        {
+            debug!("focus follows mouse: window {front} is in front of window {win}; waiting");
+            self.hover = Some((win, self.clock));
+            return;
+        }
         debug!("focus follows mouse: window {win}");
         self.backend.focus(win);
         if tiled && self.bring_display_of(win) {
@@ -112,13 +128,28 @@ impl<B: Backend> Manager<B> {
     }
 
     /// The frontmost window cberry manages at a point, from the last poll.
-    /// Helper windows that only look like windows are looked through.
+    /// Helper windows that only look like windows are looked through, but
+    /// not those of the app with the focus: its pop-ups, overlays and
+    /// panels are what the user is working with, so none behind them.
     pub(super) fn window_under(&self, x: f32, y: f32) -> Option<WinId> {
-        self.stack
+        let id = self
+            .stack
             .iter()
             .copied()
-            .filter(|id| self.manageable.contains(id) || self.is_tiled_anywhere(*id))
-            .find(|id| self.frames.get(id).is_some_and(|f| f.contains_point(x, y)))
+            .filter(|id| self.frames.get(id).is_some_and(|f| f.contains_point(x, y)))
+            .find(|id| !self.looked_through(*id))?;
+        (self.manageable.contains(&id) || self.is_tiled_anywhere(id)).then_some(id)
+    }
+
+    /// Whether the pointer looks through a window to the one behind: a
+    /// helper window from the last poll, of an app without the focus.
+    pub(super) fn looked_through(&self, id: WinId) -> bool {
+        if !self.stack.contains(&id) || self.manageable.contains(&id) || self.is_tiled_anywhere(id)
+        {
+            return false;
+        }
+        let focused_app = self.reported_focus.and_then(|w| self.apps.get(&w));
+        focused_app.is_none() || self.apps.get(&id) != focused_app
     }
 
     /// Mouse follows focus: puts the pointer in the middle of `win`'s slot,
