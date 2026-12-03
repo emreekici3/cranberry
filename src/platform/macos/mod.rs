@@ -843,14 +843,23 @@ impl MacBackend {
             return false;
         };
         // Its Spaces do not follow swipes, and it is no fault of theirs.
-        if spaces_sliding(self.connection) || self.mission_control_open() {
+        if spaces_sliding(self.connection) {
+            debug!("switch at once: Spaces are still sliding; using the shortcut");
             return false;
         }
         let steps = to as i32 - from as i32;
-        if instant::swipe(steps) && self.settles(|b| b.active_space() == space) {
+        let start = std::time::Instant::now();
+        let sent = instant::swipe(steps);
+        if sent && self.settles(|b| b.active_space() == space) {
+            debug!("switch at once: done in {:?}", start.elapsed());
             self.switch_misses = 0;
             return true;
         }
+        debug!(
+            "switch at once: swipes sent: {sent}, Space not shown after {:?}; miss {}",
+            start.elapsed(),
+            self.switch_misses + 1
+        );
         self.switch_misses += 1;
         if self.switch_misses == INSTANT_MISSES {
             warn!("switching Spaces at once does not work here");
@@ -859,7 +868,8 @@ impl MacBackend {
     }
 
     /// Whether Mission Control is open: the Dock then has a window as large
-    /// as the display. It has none otherwise, whether it shows or not.
+    /// as the display. A shown Dock can have one too, so this can be true
+    /// with Mission Control closed; switching Spaces does not rely on it.
     fn mission_control_open(&self) -> bool {
         unsafe {
             let display = CGDisplayBounds(CGMainDisplayID());
