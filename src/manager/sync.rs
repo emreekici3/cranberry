@@ -9,6 +9,9 @@ impl<B: Backend> Manager<B> {
         let mut dirty = self.learn_refusals();
 
         let mut displays = self.backend.displays();
+        let dock_stuck = self.backend.dock_stuck();
+        let dock_cleared = self.dock_stuck && !dock_stuck;
+        self.dock_stuck = dock_stuck;
         if displays.is_empty() {
             let area = self.backend.tiling_area();
             let space = self.backend.active_space();
@@ -281,6 +284,12 @@ impl<B: Backend> Manager<B> {
 
         if dirty {
             self.relayout();
+        }
+        // Apps kept their windows out of the Dock's room while macOS held
+        // it; nothing else tells them it is free again.
+        if dock_cleared {
+            info!("macOS no longer keeps room for the hidden Dock: fitting windows again");
+            self.refit();
         }
     }
 

@@ -88,3 +88,17 @@ fn absurd_dock_is_bounded() {
     };
     assert!(usable_area(DISPLAY, VISIBLE, Some(huge)).h > 0);
 }
+
+#[test]
+fn room_kept_for_a_hidden_dock_is_noticed() {
+    // The Dock hides itself: the visible frame reaches the bottom.
+    assert!(!keeps_dock_room(DISPLAY, Rect::new(0, 33, 1512, 949)));
+    // What macOS 27 reports when it is stuck: 949 points tall become 844.
+    let stuck = Rect::new(0, 33, 1512, 844);
+    assert!(keeps_dock_room(DISPLAY, stuck));
+    // At the left or right too.
+    assert!(keeps_dock_room(DISPLAY, Rect::new(70, 33, 1442, 949)));
+    assert!(keeps_dock_room(DISPLAY, Rect::new(0, 33, 1442, 949)));
+    // The few points macOS leaves to bring the Dock back are not room.
+    assert!(!keeps_dock_room(DISPLAY, Rect::new(0, 33, 1512, 945)));
+}

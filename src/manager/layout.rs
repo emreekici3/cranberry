@@ -100,6 +100,20 @@ impl<B: Backend> Manager<B> {
     }
 
     /// `targets`, for the windows on every display.
+    /// Sends each still tiled window on screen its frame again if it is not
+    /// there, whatever cberry last noted of it.
+    pub(super) fn refit(&mut self) {
+        for (id, target) in self.all_targets() {
+            if self.mover.in_motion(id) {
+                continue;
+            }
+            if self.backend.window_frame(id) != Some(target) {
+                self.backend.set_frame(id, target);
+                self.frames.insert(id, target);
+            }
+        }
+    }
+
     pub(super) fn all_targets(&self) -> Vec<(WinId, Rect)> {
         let mut out = self.targets();
         let gap = self.config.gap;

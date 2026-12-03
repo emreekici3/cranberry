@@ -144,6 +144,8 @@ pub struct Manager<B: Backend> {
     /// The layouts before the last resizes, latest last, to step back to if
     /// they squeezed a window below what it takes.
     fit_back: Vec<BspTree>,
+    /// macOS kept room for the hidden Dock at the last look.
+    dock_stuck: bool,
     /// Looking at the windows a hand resize left.
     by_hand: bool,
 }
@@ -277,6 +279,7 @@ impl<B: Backend> Manager<B> {
             refused: HashMap::new(),
             oversized: HashMap::new(),
             fit_back: Vec::new(),
+            dock_stuck: false,
             by_hand: false,
         }
     }

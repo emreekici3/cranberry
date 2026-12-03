@@ -60,6 +60,11 @@ pub struct MockBackend {
     pub border_calls: usize,
     pub swiping: bool,
     pub server_frames: HashMap<WinId, Rect>,
+    /// macOS keeps room for a Dock that hides itself.
+    pub dock_stuck: bool,
+    /// Apps keep windows above this, as they do while macOS keeps room for
+    /// the Dock.
+    pub max_bottom: Option<i32>,
 }
 
 impl MockBackend {
@@ -138,8 +143,15 @@ impl Backend for MockBackend {
         self.writes.push(id);
         self.in_flight.push(false);
         if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) {
-            w.frame = Rect::new(frame.x, frame.y, frame.w.max(min_w), frame.h.max(min_h));
+            let mut h = frame.h.max(min_h);
+            if let Some(bottom) = self.max_bottom {
+                h = h.min(bottom - frame.y);
+            }
+            w.frame = Rect::new(frame.x, frame.y, frame.w.max(min_w), h);
         }
+    }
+    fn dock_stuck(&mut self) -> bool {
+        self.dock_stuck
     }
     fn mouse_down(&mut self) -> bool {
         self.mouse
@@ -3410,4 +3422,35 @@ fn the_border_hides_while_fingers_switch_spaces() {
     m.backend.swiping = false;
     m.pump();
     assert!(m.backend().border.is_some());
+}
+
+#[test]
+fn windows_kept_short_for_a_stuck_dock_fill_their_slots_once_it_clears() {
+    let mut m = manager(0.0);
+    m.backend.open(1, "a");
+    m.backend.open(2, "b");
+    m.refresh();
+    assert_eq!(m.backend().frame(1), Rect::new(0, 25, 495, 600));
+
+    // macOS keeps room for the hidden Dock; apps stop short of it.
+    m.backend.dock_stuck = true;
+    m.backend.max_bottom = Some(520);
+    for w in &mut m.backend.windows {
+        w.frame.h = 495;
+    }
+    m.refresh();
+    assert_eq!(m.backend().frame(1), Rect::new(0, 25, 495, 495));
+    assert_eq!(m.backend().frame(2), Rect::new(505, 25, 495, 495));
+
+    // A look while it lasts changes nothing.
+    let writes = m.backend().writes.len();
+    m.refresh();
+    assert_eq!(m.backend().writes.len(), writes);
+
+    // It clears: the windows get their whole slots back.
+    m.backend.dock_stuck = false;
+    m.backend.max_bottom = None;
+    m.refresh();
+    assert_eq!(m.backend().frame(1), Rect::new(0, 25, 495, 600));
+    assert_eq!(m.backend().frame(2), Rect::new(505, 25, 495, 600));
 }

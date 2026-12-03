@@ -195,6 +195,19 @@ pub fn usable_area(display: Rect, visible: Rect, dock: Option<Dock>) -> Rect {
     r
 }
 
+/// Room macOS may keep at a display's edge for a Dock that hides itself, in
+/// points: the sliver it leaves to show the Dock again.
+const HIDDEN_DOCK_ROOM: i32 = 20;
+
+/// Whether `visible` (the system's visible frame) keeps room for a Dock at
+/// the bottom, left or right of `display`. With the Dock set to hide itself
+/// it should not: macOS 27 sometimes does all the same.
+pub fn keeps_dock_room(display: Rect, visible: Rect) -> bool {
+    display.max_y() - visible.max_y() > HIDDEN_DOCK_ROOM
+        || visible.x - display.x > HIDDEN_DOCK_ROOM
+        || display.max_x() - visible.max_x() > HIDDEN_DOCK_ROOM
+}
+
 #[cfg(test)]
 #[path = "tests/geometry.rs"]
 mod tests;

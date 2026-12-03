@@ -128,6 +128,12 @@ pub trait Backend {
     fn mouse_down(&mut self) -> bool {
         false
     }
+    /// Whether macOS keeps room for a Dock that hides itself, as macOS 27
+    /// sometimes does after the hidden Dock loses an icon. Apps keep their
+    /// windows out of that room until it ends.
+    fn dock_stuck(&mut self) -> bool {
+        false
+    }
     /// Whether Mission Control is open. Windows are not where their frames
     /// say then: the pointer over a thumbnail is not over that window.
     fn overview_open(&mut self) -> bool {

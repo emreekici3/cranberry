@@ -21,7 +21,7 @@ use self::ffi::*;
 use self::overlay::OverlayWindow;
 use super::{Backend, Border, Display, Modifier, MouseButton, Overlay, WindowEvent, WindowInfo};
 use crate::bsp::WinId;
-use crate::geometry::{Dock, DockEdge, Rect, usable_area};
+use crate::geometry::{Dock, DockEdge, Rect, keeps_dock_room, usable_area};
 
 /// Owned CoreFoundation reference, released on drop.
 struct Cf(CFTypeRef);
@@ -917,6 +917,9 @@ const BORDER_SLACK: i32 = 2;
 const BORDER_REDO: std::time::Duration = std::time::Duration::from_millis(350);
 /// How many in a row can fail before the slower way is taken for good.
 const INSTANT_MISSES: u8 = 3;
+/// How often to look whether macOS still keeps room for a hidden Dock: no
+/// event says when it stops.
+const DOCK_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long a move or switch at once is given to show.
 const INSTANT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 const INSTANT_POLL: std::time::Duration = std::time::Duration::from_millis(5);
@@ -1183,6 +1186,10 @@ pub struct MacBackend {
     space_api: SpaceApi,
     /// The last tiling area reported, to log changes.
     area: Rect,
+    /// macOS keeps room for the Dock though it hides itself, and when that
+    /// was last looked at.
+    dock_stuck: bool,
+    dock_looked: Option<std::time::Instant>,
     hotkeys: hotkeys::HotkeyManager,
 }
 
@@ -1229,6 +1236,8 @@ impl MacBackend {
             focuser: FocusApi::new(),
             space_api: SpaceApi::new(),
             area: Rect::default(),
+            dock_stuck: false,
+            dock_looked: None,
             hotkeys: hotkeys::HotkeyManager::default(),
         }
     }
@@ -1542,7 +1551,22 @@ impl Backend for MacBackend {
             info!("tiling area {area:?} (dock: {dock:?}, visible frame: {visible:?})");
             self.area = area;
         }
+        let stuck = matches!(dock, DockState::Hidden) && keeps_dock_room(full, visible);
+        if stuck != self.dock_stuck {
+            if stuck {
+                warn!(
+                    "macOS keeps room for the hidden Dock (visible frame {visible:?}); \
+                     apps stop short of it until it ends (`killall Dock` ends it)"
+                );
+            }
+            self.dock_stuck = stuck;
+        }
+        self.dock_looked = Some(std::time::Instant::now());
         area
+    }
+
+    fn dock_stuck(&mut self) -> bool {
+        self.dock_stuck
     }
 
     fn displays(&mut self) -> Vec<Display> {
@@ -1953,6 +1977,7 @@ impl Backend for MacBackend {
                 .apps
                 .values()
                 .any(|a| !a.watching && a.tries < MAX_WATCH_TRIES)
+            || (self.dock_stuck && self.dock_looked.is_none_or(|at| at.elapsed() >= DOCK_LOOK))
     }
 
     fn take_events(&mut self) -> Vec<WindowEvent> {
